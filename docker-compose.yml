@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgres://user:password@db:5432/neondb
+      - UPSTASH_REDIS_REST_URL=http://redis-http-proxy:8079
+      - UPSTASH_REDIS_REST_TOKEN=localtoken
+      - JWT_SECRET=local_development_secret
+      # Note: Cloudinary and specific platform tokens will still need to be in your local .env
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/node_modules
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: neondb
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # For local testing, Since Upstash Redis SDK uses REST, we will spin up a small 
+  # Express proxy to Redis called Webdis, which exposes Redis over HTTP.
+  redis-http-proxy:
+    image: anapsix/webdis
+    ports:
+      - "8079:7379"
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+
+volumes:
+  postgres_data:
