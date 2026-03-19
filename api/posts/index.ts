@@ -125,21 +125,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 await postResultRepo.save(result);
                 results.push(result);
 
-                // Publish to QStash
-                const serverUrl = process.env.SERVER_URL || `https://${req.headers.host}`;
-                jobPromises.push(
-                    qstash.publishJSON({
-                        url: `${serverUrl}/api/workers/${p.type}`,
-                        body: {
+                // Dispath to Worker Queue (QStash for Production, BullMQ for Local)
+                const isLocal = !process.env.QSTASH_TOKEN || process.env.NODE_ENV !== 'production';
+
+                if (isLocal) {
+                    try {
+                        const { postQueue } = require("../../src/lib/queue");
+                        await postQueue.add("sendPost", {
                             postId: post.id,
                             platformId: p.id,
-                            postResultId: result.id // Pass exact result ID to process this specific target
+                            postResultId: result.id,
+                            platformType: p.type
+                        });
+                        console.log(`Added job to local BullMQ for target: ${t.platformId}`);
+                    } catch (err) {
+                        console.error("Local BullMQ Failed:", err);
+                    }
+                } else {
+                    const serverUrl = process.env.SERVER_URL || `https://${req.headers.host}`;
+                    const publishJob = (async () => {
+                        try {
+                            return await qstash.publishJSON({
+                                url: `${serverUrl}/api/workers/${p.type}`,
+                                body: {
+                                    postId: post.id,
+                                    platformId: p.id,
+                                    postResultId: result.id
+                                }
+                            });
+                        } catch (qstashError) {
+                            console.error("QStash Publish Failed parallel:", t.platformId, qstashError);
+                            return null;
                         }
-                    })
-                );
+                    })();
+                    jobPromises.push(publishJob);
+                }
             }
 
-            await Promise.all(jobPromises);
+            if (jobPromises.length > 0) {
+                await Promise.all(jobPromises);
+            }
+            console.log(`Successfully queued ${jobPromises.length} platform jobs.`);
 
             return sendSuccess(<any>res, { 
                 post: { ...post, results } 

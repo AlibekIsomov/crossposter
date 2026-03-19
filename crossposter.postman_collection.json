@@ -1,0 +1,153 @@
+{
+	"info": {
+		"_postman_id": "crossposter-api-tests",
+		"name": "Crossposter API",
+		"description": "API collection for testing local dev and production crossposter endpoints.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Auth",
+			"item": [
+				{
+					"name": "Register",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"password123\"\n}"
+						},
+						"url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+					}
+				},
+				{
+					"name": "Login",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"const responseJson = pm.response.json();",
+									"if (responseJson.token) {",
+									"    pm.environment.set(\"authToken\", responseJson.token);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"password123\"\n}"
+						},
+						"url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+					}
+				}
+			]
+		},
+		{
+			"name": "Platforms",
+			"item": [
+				{
+					"name": "Get Platforms",
+					"request": {
+						"method": "GET",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"url": { "raw": "{{baseUrl}}/api/platforms", "host": ["{{baseUrl}}"], "path": ["api", "platforms"] }
+					}
+				},
+				{
+					"name": "Connect Platform",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" },
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Telegram\",\n  \"type\": \"channel\",\n  \"config\": {\n    \"botToken\": \"YOUR_BOT_TOKEN\",\n    \"chatId\": \"YOUR_CHAT_ID\"\n  }\n}"
+						},
+						"url": { "raw": "{{baseUrl}}/api/platforms", "host": ["{{baseUrl}}"], "path": ["api", "platforms"] }
+					}
+				},
+				{
+					"name": "Get Targets",
+					"request": {
+						"method": "GET",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"url": { "raw": "{{baseUrl}}/api/platforms/targets", "host": ["{{baseUrl}}"], "path": ["api", "platforms", "targets"] }
+					}
+				},
+				{
+					"name": "Disconnect Platform",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"url": { "raw": "{{baseUrl}}/api/platforms/:id", "host": ["{{baseUrl}}"], "path": ["api", "platforms", ":id"], "variable": [{ "key": "id", "value": "1" }] }
+					}
+				}
+			]
+		},
+		{
+			"name": "Posts",
+			"item": [
+				{
+					"name": "Get Posts",
+					"request": {
+						"method": "GET",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"url": { "raw": "{{baseUrl}}/api/posts", "host": ["{{baseUrl}}"], "path": ["api", "posts"] }
+					}
+				},
+				{
+					"name": "Create Post",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{ "key": "content", "value": "Testing a cross post!", "type": "text" },
+								{ "key": "targets", "value": "[{ \"platformId\": \"1\" }]", "type": "text", "description": "JSON array string of target platforms" },
+								{ "key": "media", "type": "file", "src": [], "description": "Select file(s) (Optional)" }
+							]
+						},
+						"url": { "raw": "{{baseUrl}}/api/posts", "host": ["{{baseUrl}}"], "path": ["api", "posts"] }
+					}
+				},
+				{
+					"name": "Get Post Detail",
+					"request": {
+						"method": "GET",
+						"header": [
+							{ "key": "Authorization", "value": "Bearer {{authToken}}" }
+						],
+						"url": { "raw": "{{baseUrl}}/api/posts/:id", "host": ["{{baseUrl}}"], "path": ["api", "posts", ":id"], "variable": [{ "key": "id", "value": "1" }] }
+					}
+				}
+			]
+		}
+	],
+	"variable": [
+		{ "key": "baseUrl", "value": "http://localhost:3000", "type": "string" }
+	]
+}
