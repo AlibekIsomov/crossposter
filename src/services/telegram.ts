@@ -1,6 +1,14 @@
 import axios from "axios";
+import fs from "fs";
+import FormData from "form-data";
 
-export const sendTelegram = async (credentials: any, content?: string, mediaUrls?: string[], mediaType?: string, targetId?: string) => {
+export const sendTelegram = async (
+    credentials: any,
+    content?: string,
+    mediaUrls?: string[],
+    mediaType?: string,
+    targetId?: string
+) => {
     const { botToken } = credentials;
     const chatId = targetId || credentials.chatId;
 
@@ -13,30 +21,36 @@ export const sendTelegram = async (credentials: any, content?: string, mediaUrls
     // Text only
     if (!mediaUrls || mediaUrls.length === 0) {
         if (!content) throw new Error("Post must have text or media");
-        
+
         await axios.post(`${apiUrl}/sendMessage`, {
             chat_id: chatId,
-            text: content
+            text: content,
         });
         return;
     }
 
+    const isLocalPath = (url: string) => !url.startsWith("http");
+
     // Single media
     if (mediaUrls.length === 1) {
         const url = mediaUrls[0];
-        
-        if (mediaType === "video") {
-            await axios.post(`${apiUrl}/sendVideo`, {
-                chat_id: chatId,
-                video: url,
-                caption: content || ""
+        const endpoint = mediaType === "video" ? "sendVideo" : "sendPhoto";
+        const field = mediaType === "video" ? "video" : "photo";
+
+        if (isLocalPath(url)) {
+            const form = new FormData();
+            form.append("chat_id", chatId);
+            form.append("caption", content || "");
+            form.append(field, fs.createReadStream(url));
+
+            await axios.post(`${apiUrl}/${endpoint}`, form, {
+                headers: form.getHeaders(),
             });
         } else {
-            // Assume image/photo
-            await axios.post(`${apiUrl}/sendPhoto`, {
+            await axios.post(`${apiUrl}/${endpoint}`, {
                 chat_id: chatId,
-                photo: url,
-                caption: content || ""
+                [field]: url,
+                caption: content || "",
             });
         }
         return;
@@ -47,11 +61,11 @@ export const sendTelegram = async (credentials: any, content?: string, mediaUrls
     const mediaGroup = mediaUrls.map((url, index) => ({
         type: mediaType === "video" ? "video" : "photo",
         media: url,
-        caption: index === 0 ? (content || "") : undefined
+        caption: index === 0 ? content || "" : undefined,
     }));
 
     await axios.post(`${apiUrl}/sendMediaGroup`, {
         chat_id: chatId,
-        media: mediaGroup
+        media: mediaGroup,
     });
 };

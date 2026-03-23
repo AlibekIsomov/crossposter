@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Share2, Plus, Trash2, X, Key, Bot } from 'lucide-react';
+import { Share2, Plus, Trash2, X, Key, Bot, MessageCircle, Gamepad2, Instagram } from 'lucide-react';
 import { platformsApi } from '../lib/api';
 
 interface Platform {
@@ -13,20 +13,24 @@ interface CredentialFields {
   botToken: string;
   accessToken: string;
   accountId: string;
+  chatId: string;
 }
 
-const PLATFORM_ICONS: Record<string, string> = {
-  telegram: '💬',
-  discord: '🎮',
-  instagram: '📸',
+const PlatformIcon = ({ type, size = 24, className = "" }: { type: string, size?: number, className?: string }) => {
+  if (type === 'telegram') return <MessageCircle size={size} className={`text-sky-400 ${className}`} />;
+  if (type === 'discord') return <Gamepad2 size={size} className={`text-indigo-400 ${className}`} />;
+  if (type === 'instagram') return <Instagram size={size} className={`text-pink-500 ${className}`} />;
+  return <Bot size={size} className={`text-slate-400 ${className}`} />;
 };
 
 const CREDENTIAL_LABELS: Record<string, { label: string; key: keyof CredentialFields; hint: string }[]> = {
   telegram: [
-    { label: 'Bot Token', key: 'botToken', hint: 'Get it from @BotFather on Telegram' },
+    { label: 'Bot Token', key: 'botToken', hint: 'From @BotFather on Telegram' },
+    { label: 'Default Chat ID (Optional)', key: 'chatId', hint: 'Backup target if no channels selected' },
   ],
   discord: [
-    { label: 'Bot Token', key: 'botToken', hint: 'Copy from the Discord Developer Portal' },
+    { label: 'Bot Token', key: 'botToken', hint: 'From the Discord Developer Portal' },
+    { label: 'Default Channel ID (Optional)', key: 'chatId', hint: 'Backup target if no channels selected' },
   ],
   instagram: [
     { label: 'Access Token', key: 'accessToken', hint: 'Facebook Graph API long-lived token' },
@@ -35,9 +39,10 @@ const CREDENTIAL_LABELS: Record<string, { label: string; key: keyof CredentialFi
 };
 
 const buildCredentials = (type: string, fields: CredentialFields): Record<string, string> => {
-  if (type === 'telegram') return { botToken: fields.botToken };
-  if (type === 'discord') return { botToken: fields.botToken };
-  if (type === 'instagram') return { accessToken: fields.accessToken, accountId: fields.accountId };
+  const trim = (s: string) => s.trim();
+  if (type === 'telegram') return { botToken: trim(fields.botToken), ...(fields.chatId ? { chatId: trim(fields.chatId) } : {}) };
+  if (type === 'discord') return { botToken: trim(fields.botToken), ...(fields.chatId ? { chatId: trim(fields.chatId) } : {}) };
+  if (type === 'instagram') return { accessToken: trim(fields.accessToken), accountId: trim(fields.accountId) };
   return {};
 };
 
@@ -45,6 +50,7 @@ const emptyFields = (): CredentialFields => ({
   botToken: '',
   accessToken: '',
   accountId: '',
+  chatId: '',
 });
 
 export default function Platforms() {
@@ -75,7 +81,7 @@ export default function Platforms() {
 
   const handleTypeChange = (newType: string) => {
     setType(newType);
-    setFields(emptyFields()); // reset fields when switching platform type
+    setFields(emptyFields());
     setError('');
   };
 
@@ -123,47 +129,57 @@ export default function Platforms() {
   };
 
   if (loading) {
-    return <div className="text-white animate-pulse">Loading platforms...</div>;
+    return (
+      <div className="flex justify-center items-center py-20">
+        <Bot className="animate-bounce text-purple-500" size={48} />
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 animate-fade-in relative">
       {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-white/10 pb-6">
         <div>
-          <h1 className="text-3xl font-bold text-white">Platforms</h1>
-          <p className="text-slate-400 mt-1">Manage connected services where you crosspost.</p>
+          <h1 className="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-500 tracking-tight">
+            Platforms
+          </h1>
+          <p className="text-slate-400 mt-2 text-lg">Manage integrations and secure credentials.</p>
         </div>
         <button
           onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium rounded-xl px-4 py-2.5 shadow-lg shadow-purple-500/20 transition-all"
+          className="group flex items-center gap-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold rounded-2xl px-6 py-3 shadow-[0_0_30px_-5px_rgba(168,85,247,0.5)] transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_40px_-5px_rgba(168,85,247,0.7)]"
         >
-          <Plus size={18} />
+          <Plus size={20} className="transition-transform group-hover:rotate-180 duration-500" />
           Add Platform
         </button>
       </div>
 
-      {/* Platform Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {platforms.map((platform) => (
-          <div key={platform.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 hover:border-slate-700 transition-colors">
-            <div className="flex justify-between items-start">
+          <div key={platform.id} className="group relative overflow-hidden bg-slate-900/50 backdrop-blur-xl border border-white/10 rounded-3xl p-6 transition-all duration-500 hover:border-purple-500/50 hover:shadow-[0_10px_40px_-10px_rgba(168,85,247,0.3)] hover:-translate-y-2">
+            <div className="absolute -right-8 -bottom-8 opacity-[0.03] group-hover:opacity-10 transition-opacity duration-500 transform group-hover:scale-110">
+              <PlatformIcon type={platform.type} size={150} />
+            </div>
+            
+            <div className="flex justify-between items-start relative z-10">
               <div className="flex items-center gap-4">
-                <span className="text-3xl bg-slate-800 w-12 h-12 rounded-xl flex items-center justify-center border border-slate-700">
-                  {PLATFORM_ICONS[platform.type] ?? '🔌'}
-                </span>
+                <div className="bg-gradient-to-br from-slate-800 to-slate-900 w-16 h-16 rounded-2xl flex items-center justify-center border border-white/5 shadow-inner group-hover:border-purple-500/30 transition-colors duration-300">
+                  <PlatformIcon type={platform.type} size={32} />
+                </div>
                 <div>
-                  <h3 className="font-semibold text-white text-lg">{platform.name}</h3>
-                  <span className="text-xs text-slate-500 uppercase">{platform.type}</span>
+                  <h3 className="font-bold text-white text-xl tracking-tight">{platform.name}</h3>
+                  <span className="text-xs text-slate-400 uppercase tracking-widest font-semibold">{platform.type}</span>
                 </div>
               </div>
 
               <button
                 onClick={() => handleDisconnect(platform.id)}
-                className="p-2 rounded-lg bg-slate-800/50 hover:bg-red-500/10 text-slate-500 hover:text-red-400 transition-colors"
+                className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-red-500 hover:text-white border border-transparent hover:border-red-400/50 hover:shadow-[0_0_15px_rgba(239,68,68,0.5)] text-slate-500 transition-all duration-300 transform"
                 title="Disconnect"
               >
-                <Trash2 size={16} />
+                <Trash2 size={18} />
               </button>
             </div>
           </div>
@@ -172,102 +188,104 @@ export default function Platforms() {
         {/* Add New Tile */}
         <div
           onClick={() => setShowModal(true)}
-          className="border border-slate-800 border-dashed rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:border-purple-500/50 cursor-pointer group transition-colors min-h-[140px]"
+          className="group cursor-pointer bg-slate-800/20 backdrop-blur-md border border-white/10 border-dashed rounded-3xl p-6 flex flex-col items-center justify-center text-center transition-all duration-300 hover:border-purple-500/60 hover:bg-purple-500/5 hover:scale-[1.02] min-h-[160px]"
         >
-          <div className="p-3 bg-slate-900 rounded-xl border border-slate-800 group-hover:bg-purple-900/20 group-hover:border-purple-500/30 transition-colors">
-            <Share2 size={24} className="text-slate-500 group-hover:text-purple-400 transition-colors" />
+          <div className="p-4 bg-slate-900/50 rounded-2xl border border-white/5 group-hover:bg-purple-600/20 group-hover:border-purple-500/50 transition-all duration-500 group-hover:shadow-[0_0_20px_rgba(168,85,247,0.4)]">
+            <Plus size={32} className="text-slate-500 group-hover:text-purple-300 transition-colors" />
           </div>
-          <span className="mt-3 font-medium text-slate-400 group-hover:text-slate-200 transition-colors">
-            Add Platform
+          <span className="mt-4 font-bold text-slate-400 group-hover:text-purple-200 transition-colors tracking-wide">
+            Integrate New
           </span>
         </div>
       </div>
 
-      {/* Connection Modal */}
+      {/* Connection Modal Overlay */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-5 relative shadow-2xl">
-            <button onClick={closeModal} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+          <div className="bg-gradient-to-b from-slate-900 to-slate-950 border border-white/10 rounded-3xl max-w-md w-full p-8 shadow-[0_0_50px_rgba(0,0,0,0.8)] relative animate-in slide-in-from-bottom-4 duration-300">
+            <button 
+              onClick={closeModal} 
+              className="absolute top-6 right-6 p-2 bg-white/5 rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
               <X size={20} />
             </button>
 
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-600/10 rounded-xl border border-purple-500/20">
-                <Bot size={20} className="text-purple-400" />
+            <div className="flex items-center gap-4 mb-6">
+              <div className="p-3 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-2xl border border-purple-500/30">
+                <PlatformIcon type={type} size={28} />
               </div>
-              <h2 className="text-xl font-bold text-white">Connect Platform</h2>
+              <h2 className="text-2xl font-bold tracking-tight text-white drop-shadow-sm">Connect Platform</h2>
             </div>
 
             {error && (
-              <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm p-3 rounded-xl">
-                {error}
+              <div className="bg-red-500/10 border-l-4 border-red-500 text-red-400 text-sm p-4 rounded-r-xl mb-6 flex items-start gap-3">
+                <AlertCircle size={18} className="shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
             )}
 
-            <form onSubmit={handleConnect} className="space-y-4">
-              {/* Platform Type */}
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Platform</label>
-                <select
-                  value={type}
-                  onChange={(e) => handleTypeChange(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white focus:outline-none focus:border-purple-500"
-                >
-                  <option value="telegram">💬 Telegram</option>
-                  <option value="discord">🎮 Discord</option>
-                  <option value="instagram">📸 Instagram</option>
-                </select>
+            <form onSubmit={handleConnect} className="space-y-6">
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-bold text-slate-300 mb-2 tracking-wide uppercase">Platform Service</label>
+                  <select
+                    value={type}
+                    onChange={(e) => handleTypeChange(e.target.value)}
+                    className="w-full bg-slate-800/80 border border-white/10 rounded-2xl p-3.5 text-white font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all shadow-inner hover:bg-slate-800"
+                  >
+                    <option value="telegram">Telegram</option>
+                    <option value="discord">Discord</option>
+                    <option value="instagram">Instagram</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-slate-300 mb-2 tracking-wide uppercase">Display Alias</label>
+                  <input
+                    type="text"
+                    value={name}
+                    required
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. My Primary Channel"
+                    className="w-full bg-slate-800/80 border border-white/10 rounded-2xl p-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all shadow-inner hover:bg-slate-800"
+                  />
+                </div>
               </div>
 
-              {/* Display Name */}
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Display Name</label>
-                <input
-                  type="text"
-                  value={name}
-                  required
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. My Telegram Channel"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
-                />
-              </div>
-
-              {/* Dynamic Credential Fields */}
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-slate-300">
-                  <Key size={14} className="text-slate-500" />
-                  Credentials
+              <div className="space-y-4 pt-4 border-t border-white/10">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-300 tracking-wide uppercase">
+                  <Key size={16} className="text-purple-400" />
+                  Authentication Keys
                 </div>
                 {(CREDENTIAL_LABELS[type] ?? []).map(({ label, key, hint }) => (
-                  <div key={key}>
-                    <label className="block text-sm text-slate-400 mb-1">{label}</label>
+                  <div key={key} className="group">
+                    <label className="block text-sm font-semibold text-slate-400 mb-1.5">{label}</label>
                     <input
-                      type="password"
+                      type={key.toLowerCase().includes('token') ? 'password' : 'text'}
                       value={fields[key]}
-                      required
+                      required={!label.includes('Optional')}
                       onChange={(e) => handleFieldChange(key, e.target.value)}
                       placeholder={hint}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-mono text-sm"
+                      className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-slate-300 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent font-mono text-sm transition-all shadow-inner group-hover:border-white/20"
                     />
-                    <p className="text-xs text-slate-600 mt-1">{hint}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex justify-end gap-3 pt-6">
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="px-4 py-2 rounded-xl border border-slate-800 text-slate-400 hover:bg-slate-800 transition-colors"
+                  className="px-6 py-3 rounded-xl font-bold text-slate-400 hover:bg-white/5 hover:text-white transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                  className="px-8 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40"
                 >
-                  {submitting ? 'Connecting…' : 'Connect'}
+                  {submitting ? 'Verifying...' : 'Establish Connection'}
                 </button>
               </div>
             </form>

@@ -1,28 +1,46 @@
 import { Client, GatewayIntentBits, ChannelType } from "discord.js";
 
-export const sendDiscord = async (credentials: any, content?: string, mediaUrls?: string[], targetId?: string) => {
+export const sendDiscord = async (
+    credentials: any,
+    content?: string,
+    mediaUrls?: string[],
+    targetId?: string
+) => {
     const { webhookUrl, botToken } = credentials;
 
     let messageContent = content || "";
-    if (mediaUrls && mediaUrls.length > 0) {
-        messageContent += "\n" + mediaUrls.join("\n");
+
+    // Separate local file paths from public URLs
+    const localFiles: string[] = [];
+    const remoteUrls: string[] = [];
+    for (const url of mediaUrls ?? []) {
+        if (url.startsWith("http")) {
+            remoteUrls.push(url);
+        } else {
+            localFiles.push(url);
+        }
     }
 
-    if (!messageContent) {
+    // Append any remote media URLs as inline links in the message
+    if (remoteUrls.length > 0) {
+        messageContent += "\n" + remoteUrls.join("\n");
+    }
+
+    if (!messageContent && localFiles.length === 0) {
         throw new Error("Post must have text or media");
     }
 
-    // Auto add @everyone per user instruction
-    messageContent = `${messageContent}`;
+    // Build discord.js attachment objects for local files
+    const files = localFiles.map((filePath) => ({ attachment: filePath }));
 
-    // 1. WebHook Fallback (If provided and we don't have a specific target mapping)
+    // 1. Webhook fallback (if provided and no specific channel target)
     if (webhookUrl && !targetId) {
         const axios = await import("axios");
         await axios.default.post(webhookUrl, { content: messageContent });
         return;
     }
 
-    // 2. Bot API (Allows dynamic targets across multiple channels inside servers)
+    // 2. Bot API (supports dynamic targets across channels/servers)
     if (!botToken || !targetId) {
         throw new Error("Missing botToken or targetId for Discord");
     }
@@ -37,10 +55,8 @@ export const sendDiscord = async (credentials: any, content?: string, mediaUrls?
             throw new Error("Channel you selected is not a text-based guild channel");
         }
 
-        await (channel as any).send({ content: messageContent });
+        await (channel as any).send({ content: messageContent, files });
+    } finally {
         client.destroy();
-    } catch (e: any) {
-        client.destroy();
-        throw e;
     }
 };

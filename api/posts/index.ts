@@ -1,5 +1,7 @@
 import { VercelRequest, VercelResponse } from "@vercel/node";
 import multer from "multer";
+import fs from "fs";
+import path from "path";
 import { In } from "typeorm";
 import { getDb } from "../../src/lib/db";
 import { Post } from "../../src/entities/Post";
@@ -22,7 +24,20 @@ interface PostTarget {
     targetId?: string;
 }
 
-const upload = multer({ storage: multer.memoryStorage() });
+// Store uploaded files on disk under /files instead of memory
+const FILES_DIR = path.join(process.cwd(), "files");
+if (!fs.existsSync(FILES_DIR)) {
+    fs.mkdirSync(FILES_DIR, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, FILES_DIR),
+    filename: (req, file, cb) => {
+        const ext = require("path").extname(file.originalname) || '';
+        cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + ext);
+    }
+});
+const upload = multer({ storage });
 
 const runMiddleware = (req: any, res: any, fn: any): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -85,16 +100,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return sendError(<any>res, "Targets must be a non-empty array", 400);
             }
 
-            // Upload media files if provided
-            const files = (req as any).files as Express.Multer.File[];
-            let mediaUrls: string[] = [];
-            let mediaType: string | undefined;
-
-            if (files && files.length > 0) {
-                mediaType = files[0].mimetype.startsWith("video") ? "video" : "image";
-                mediaUrls = await Promise.all(files.map((f) => uploadMedia(f.buffer, f.mimetype)));
-            }
-
             // Verify all platforms belong to the authenticated user
             const platformIds = [...new Set(targets.map((t) => t.platformId))];
             const platforms = await platformRepo.find({ where: { id: In(platformIds) } });
@@ -106,6 +111,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             if (userPlatformMap.size === 0) {
                 return sendError(<any>res, "No valid platforms found for this user", 400);
+            }
+
+            // Handle uploaded media files
+            const files = (req as any).files as Express.Multer.File[];
+            let mediaUrls: string[] = [];
+            let mediaType: string | undefined;
+
+            if (files && files.length > 0) {
+                mediaType = files[0].mimetype.startsWith("video") ? "video" : "image";
+
+                // Only upload to Cloudinary if any target platform is Instagram
+                // (Instagram requires a public URL; Telegram/Discord can use local file paths)
+                const hasInstagram = targets.some((t) => {
+                    const p = userPlatformMap.get(t.platformId);
+                    return p?.type === "instagram";
+                });
+
+                if (hasInstagram) {
+                    mediaUrls = await Promise.all(
+                        files.map(async (f) => {
+                            const buffer = fs.readFileSync(f.path);
+                            const url = await uploadMedia(buffer, f.mimetype);
+                            fs.unlinkSync(f.path); // clean up local file after cloud upload
+                            return url;
+                        })
+                    );
+                } else {
+                    // For Telegram/Discord: store the file path in DB
+                    // Workers will stream the file directly to the platform API
+                    mediaUrls = files.map((f) => f.path);
+                }
             }
 
             // Persist the post
