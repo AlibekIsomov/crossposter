@@ -1,5 +1,6 @@
 import { VercelRequest, VercelResponse } from "@vercel/node";
 import multer from "multer";
+import { In } from "typeorm";
 import { getDb } from "../../src/lib/db";
 import { Post } from "../../src/entities/Post";
 import { PostResult } from "../../src/entities/PostResult";
@@ -9,16 +10,21 @@ import { sendSuccess, sendError } from "../../src/lib/response";
 import { uploadMedia } from "../../src/lib/cloudinary";
 import { qstash } from "../../src/lib/qstash";
 
-// Disable Vercel's body parser to allow Multer to handle multipart/form-data
+// Disable Vercel body parser — Multer handles multipart/form-data
 export const config = {
     api: {
         bodyParser: false,
     },
 };
 
+interface PostTarget {
+    platformId: string;
+    targetId?: string;
+}
+
 const upload = multer({ storage: multer.memoryStorage() });
 
-const runMiddleware = (req: any, res: any, fn: any) => {
+const runMiddleware = (req: any, res: any, fn: any): Promise<void> => {
     return new Promise((resolve, reject) => {
         fn(req, res, (result: any) => {
             if (result instanceof Error) return reject(result);
@@ -26,6 +32,13 @@ const runMiddleware = (req: any, res: any, fn: any) => {
         });
     });
 };
+
+const parseTargets = (raw: string | string[]): PostTarget[] => {
+    const str = Array.isArray(raw) ? raw[0] : raw;
+    return typeof str === "string" ? JSON.parse(str) : (str as unknown as PostTarget[]);
+};
+
+const isProduction = (): boolean => process.env.NODE_ENV === "production";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userId = checkAuth(req, res);
@@ -41,137 +54,114 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const posts = await postRepo.find({
                 where: { userId },
                 order: { createdAt: "DESC" },
-                relations: ["results"]
+                relations: ["results"],
             });
             return sendSuccess(<any>res, { posts });
         } catch (error) {
-            console.error(error);
+            console.error("Fetch posts error:", error);
             return sendError(<any>res, "Failed to fetch posts", 500);
         }
     }
 
     if (req.method === "POST") {
         try {
-            // Run multer middleware
-            await runMiddleware(req, res, upload.array("media", 5)); // Allow up to 5 files
-            
-            // req.body and req.files are now populated by multer
+            await runMiddleware(req, res, upload.array("media", 5));
+
             const { content } = req.body;
-            let targetsInput = req.body.targets;
-            
-            if (!targetsInput) {
+            const targetsRaw = req.body.targets;
+
+            if (!targetsRaw) {
                 return sendError(<any>res, "No targets selected", 400);
             }
 
-            let targets: { platformId: string; targetId?: string }[] = [];
-            
+            let targets: PostTarget[];
             try {
-                targets = typeof targetsInput === "string" ? JSON.parse(targetsInput) : targetsInput;
+                targets = parseTargets(targetsRaw);
             } catch {
-                return sendError(<any>res, "Invalid targets format. Must be JSON array.", 400);
+                return sendError(<any>res, "Invalid targets format. Must be a JSON array.", 400);
             }
 
             if (!Array.isArray(targets) || targets.length === 0) {
                 return sendError(<any>res, "Targets must be a non-empty array", 400);
             }
 
+            // Upload media files if provided
             const files = (req as any).files as Express.Multer.File[];
             let mediaUrls: string[] = [];
-            let mediaType: string | undefined = undefined;
+            let mediaType: string | undefined;
 
             if (files && files.length > 0) {
                 mediaType = files[0].mimetype.startsWith("video") ? "video" : "image";
-                const uploadPromises = files.map(file => uploadMedia(file.buffer, file.mimetype));
-                mediaUrls = await Promise.all(uploadPromises);
+                mediaUrls = await Promise.all(files.map((f) => uploadMedia(f.buffer, f.mimetype)));
             }
 
-            // Verify platforms belong to user
-            const platformIds = Array.from(new Set(targets.map(t => t.platformId)));
-            const platforms = await platformRepo.findByIds(platformIds);
-            const userPlatformMap = new Map();
-            platforms.forEach(p => {
+            // Verify all platforms belong to the authenticated user
+            const platformIds = [...new Set(targets.map((t) => t.platformId))];
+            const platforms = await platformRepo.find({ where: { id: In(platformIds) } });
+
+            const userPlatformMap = new Map<string, Platform>();
+            for (const p of platforms) {
                 if (p.userId === userId) userPlatformMap.set(p.id, p);
-            });
+            }
 
             if (userPlatformMap.size === 0) {
                 return sendError(<any>res, "No valid platforms found for this user", 400);
             }
 
-            // Save Post
-            const post = postRepo.create({
-                userId,
-                content,
-                mediaUrls,
-                mediaType,
-                status: "pending"
-            });
+            // Persist the post
+            const post = postRepo.create({ userId, content, mediaUrls, mediaType, status: "pending" });
             await postRepo.save(post);
 
-            // Create PostResult for each target and publish QStash jobs
-            const jobPromises = [];
-            const results = [];
+            // Create a PostResult per target and dispatch jobs
+            const jobPromises: Promise<any>[] = [];
 
-            for (const t of targets) {
-                const p = userPlatformMap.get(t.platformId);
-                if (!p) continue; // skip invalid or unauthorized platforms
+            for (const target of targets) {
+                const platform = userPlatformMap.get(target.platformId);
+                if (!platform) continue;
 
                 const result = postResultRepo.create({
                     postId: post.id,
-                    platformId: p.id,
-                    platformType: p.type,
-                    targetId: t.targetId, // Saved individually per chat/channel
-                    status: "pending"
+                    platformId: platform.id,
+                    platformType: platform.type,
+                    targetId: target.targetId,
+                    status: "pending",
                 });
                 await postResultRepo.save(result);
-                results.push(result);
 
-                // Dispath to Worker Queue (QStash for Production, BullMQ for Local)
-                const isLocal = !process.env.QSTASH_TOKEN || process.env.NODE_ENV !== 'production';
-
-                if (isLocal) {
+                if (isProduction()) {
+                    const serverUrl = process.env.SERVER_URL || `https://${req.headers.host}`;
+                    jobPromises.push(
+                        qstash
+                            .publishJSON({
+                                url: `${serverUrl}/api/workers/${platform.type}`,
+                                body: { postId: post.id, platformId: platform.id, postResultId: result.id },
+                            })
+                            .catch((err) => console.error("QStash publish failed:", platform.id, err))
+                    );
+                } else {
                     try {
                         const { postQueue } = require("../../src/lib/queue");
                         await postQueue.add("sendPost", {
                             postId: post.id,
-                            platformId: p.id,
+                            platformId: platform.id,
                             postResultId: result.id,
-                            platformType: p.type
+                            platformType: platform.type,
                         });
-                        console.log(`Added job to local BullMQ for target: ${t.platformId}`);
+                        console.log(`[Queue] Job added for platform ${platform.id} (${platform.type})`);
                     } catch (err) {
-                        console.error("Local BullMQ Failed:", err);
+                        console.error("[Queue] BullMQ add failed:", err);
                     }
-                } else {
-                    const serverUrl = process.env.SERVER_URL || `https://${req.headers.host}`;
-                    const publishJob = (async () => {
-                        try {
-                            return await qstash.publishJSON({
-                                url: `${serverUrl}/api/workers/${p.type}`,
-                                body: {
-                                    postId: post.id,
-                                    platformId: p.id,
-                                    postResultId: result.id
-                                }
-                            });
-                        } catch (qstashError) {
-                            console.error("QStash Publish Failed parallel:", t.platformId, qstashError);
-                            return null;
-                        }
-                    })();
-                    jobPromises.push(publishJob);
                 }
             }
 
-            if (jobPromises.length > 0) {
-                await Promise.all(jobPromises);
-            }
-            console.log(`Successfully queued ${jobPromises.length} platform jobs.`);
+            if (jobPromises.length > 0) await Promise.all(jobPromises);
 
-            return sendSuccess(<any>res, { 
-                post: { ...post, results } 
-            }, 201);
+            console.log(`Post ${post.id} created and queued for ${targets.length} target(s).`);
+
+            const results = await postResultRepo.find({ where: { postId: post.id } });
+            return sendSuccess(<any>res, { post: { ...post, results } }, 201);
         } catch (error) {
-            console.error("Post Creation Error:", error);
+            console.error("Post creation error:", error);
             return sendError(<any>res, "Failed to create post", 500);
         }
     }

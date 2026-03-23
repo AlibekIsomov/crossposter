@@ -14,11 +14,11 @@ import postsIdHandler from './api/posts/[id]';
 import telegramWorker from './api/workers/telegram';
 import discordWorker from './api/workers/discord';
 import instagramWorker from './api/workers/instagram';
-import { Worker } from 'bullmq';
+import { Worker, Job } from 'bullmq';
 import { redisOptions } from './src/lib/queue';
 
 // Initiate local background consumer
-const worker = new Worker('crossposts', async (job) => {
+const worker = new Worker('crossposts', async (job: Job) => {
     const { postId, platformId, postResultId, platformType } = job.data;
     console.log(`[Queue] Processing Job ${job.id} targeting: ${platformType}`);
 
@@ -51,8 +51,8 @@ const worker = new Worker('crossposts', async (job) => {
     }
 }, { connection: redisOptions });
 
-worker.on('completed', (job) => console.log(`[Queue] Job ${job.id} completed.`));
-worker.on('failed', (job, err) => console.error(`[Queue] Job ${job?.id} failed:`, err));
+worker.on('completed', (job: Job) => console.log(`[Queue] Job ${job.id} completed.`));
+worker.on('failed', (job: Job | undefined, err: Error) => console.error(`[Queue] Job ${job?.id} failed:`, err));
 
 const app = express();
 
